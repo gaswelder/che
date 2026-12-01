@@ -4,8 +4,13 @@
 md5.md5str_t buf = "";
 
 const char *hash(const char *input) {
-	md5.md5sum_t md = {};
-	md5.md5_str(input, md);
+	size_t len = strlen(input);
+	uint32_t md[4] = {};
+	md5.src_t *sp = md5.new();
+	for (size_t i = 0; i < len; i++) {
+		md5.pushb(sp, (uint8_t) input[i]);
+	}
+	md5.finish(sp, md);	
 	md5.md5_sprint(md, buf);
 	return buf;
 }

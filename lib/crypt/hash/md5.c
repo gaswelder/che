@@ -1,5 +1,3 @@
-#import mem
-
 /*
  * The internal "machinery" processes a stream of 64-byte blocks.
  * The message itself is put in the base of that stream, followed by
@@ -15,117 +13,86 @@
  * The number of zeros 'z' is such that end of stream happens to be at
  * a length mark that is a multiple of 512 bits (64 bytes).
  */
-typedef {
-	mem.mem_t *stream; // data stream
-
+pub typedef {
 	uint64_t length; // current message length in bits
-	bool more_data; // set to false after the end of data
 	int zeros; // how many zeros left to put out
 
 	uint8_t lenbuf[8]; // buffer with the message length representation
 	size_t lenpos; // current position in lenbuf
 
 	bool more;
+
+	uint32_t digest[4];
+
+
+	// Compose a word from bytes, least-significant byte first.
+	uint32_t word;
+	uint32_t mul;
+	int wsize;
+
+	// Compose 16-word blocks.
+	uint32_t block[16];
+	int bsize;
 } src_t;
 
-/*
- * Process the stream and put the digest in 'digest'.
- */
-void md5(mem.mem_t *stream, uint32_t digest[4]) {
-	src_t s = {
-		.stream = stream,
-		.length = 0,
-		.more_data = true,
-		.more = true,
-	};
+// Returns a new intance of the digest.
+pub src_t *new() {
+	src_t *sp = calloc!(1, sizeof(src_t));
+	sp->more = true;
+	sp->mul = 1;
+	// Init from spec.
+	sp->digest[0] = 0x67452301;
+	sp->digest[1] = 0xEFCDAB89;
+	sp->digest[2] = 0x98BADCFE;
+	sp->digest[3] = 0x10325476;
+	return sp;
+}
 
-	md5_init(digest);
-
-	/*
-	 * Process the stream in 16-word blocks.
-	 */
-	uint32_t block[16] = {};
-	while (s.more) {
-		for (int i = 0; i < 16; i++) {
-			block[i] = next_word(&s);
+// Adds byte b into the digest.
+pub void pushb(src_t *s, uint8_t b) {
+	s->length += 8;
+	s->word += s->mul * b;
+	s->mul *= 256;
+	s->wsize++;
+	if (s->wsize == 4) {
+		s->block[s->bsize++] = s->word;
+		if (s->bsize == 16) {
+			md5_feed(s->digest, s->block);
+			s->bsize = 0;
 		}
-		//print_block(block);
-		md5_feed(digest, block);
+		s->word = 0;
+		s->mul = 1;
+		s->wsize = 0;
 	}
 }
 
-/*
-void print_block(uint32_t b[16])
-{
-    for(int i = 0; i < 16; i++) {
-        printf("%08x (%u)", b[i], b[i]);
-        if((i+1) % 4 == 0) putchar('\n');
-        else putchar(' ');
-    }
-}
-*/
-/*
- * Regardless of the machine, the "md5" byte is big-endian (the highest
- * bit comes first), but a "word", which is 4 bytes, is little-endian
- * (the lowest byte comes first):
- *   |->|->|->|->|->|->|->|->|
- *   |<----------|<----------|
- */
-uint32_t next_word(src_t *s) {
-	uint32_t word = 0;
-	int pos = 0;
-	/*
-	 * Compose a word from bytes, least-significant byte first.
-	 */
+// Frees the instance and puts the result into digest.
+pub void finish(src_t *sp, uint32_t digest[4]) {
+	// Calculate padding now that we know the actual message length.
+	init_padding(sp);
+	pushb(sp, 128);
+
+	while (sp->zeros > 0) {
+		sp->zeros--;
+		pushb(sp, 0);
+	}
+	while (sp->more) {
+		if (sp->lenpos >= sizeof(sp->lenbuf)) {
+			panic("!");
+		}
+		uint8_t b = sp->lenbuf[sp->lenpos++];
+
+		// Put a flag after the stream is finished.
+		if (sp->lenpos == sizeof(sp->lenbuf)) {
+			sp->more = false;
+		}
+		pushb(sp, b);
+	}
+
 	for (int i = 0; i < 4; i++) {
-		uint8_t b = next_byte(s);
-		word += b << pos;
-		pos += 8;
+		digest[i] = sp->digest[i];
 	}
-	return word;
-}
-
-uint8_t next_byte(src_t *s) {
-	if (s->more_data) {
-		int c = mem.memgetc(s->stream);
-		if (c != EOF) {
-			s->length += 8;
-			return (uint8_t) c;
-		}
-		s->more_data = false;
-
-		/*
-		 * Calculate padding parameters now that we know the
-		 * actual message length.
-		 */
-		init_padding(s);
-
-		/*
-		 * The spec says to add bit '1' to the end of the actual
-		 * data and then put zeros until a specific position is
-		 * reached. We can just add the whole byte with first bit
-		 * set to '1' because we will not reach that special
-		 * position for at least 7 more bits. And this byte is
-		 * actually value 128 (because bytes are treated as big-endian).
-		 */
-		return 128;
-	}
-
-	if (s->zeros > 0) {
-		s->zeros--;
-		return 0;
-	}
-
-	if (s->lenpos >= sizeof(s->lenbuf)) {
-		panic("!");
-	}
-	uint8_t b = s->lenbuf[s->lenpos++];
-
-	// Put a flag after the stream is finished.
-	if (s->lenpos == sizeof(s->lenbuf)) {
-		s->more = false;
-	}
-	return b;
+	free(sp);
 }
 
 void init_padding(src_t *s) {
@@ -177,49 +144,7 @@ void init_padding(src_t *s) {
 pub typedef uint32_t md5sum_t[4];
 pub typedef char md5str_t[33];
 
-/*
- * Computes digest for the string 's' and stores it in 'md'.
- */
-pub bool md5_str(const char *s, uint32_t md[4]) {
-	return md5_buf(s, strlen(s), md);
-}
-
-// Computes digest for the data in the 'buf' and stores in 'md'.
-pub bool md5_buf(const char *buf, size_t len, uint32_t md[4]) {
-	mem.mem_t *z = mem.memopen();
-	int n = mem.memwrite(z, buf, len);
-	mem.rewind(z);
-	if (len != (size_t) n) {
-		panic("!");
-	}
-	md5(z, md);
-	mem.memclose(z);
-	return true;
-}
-
-/*
- * Returns true if message digests 'a' and 'b' are equal.
- */
-pub bool md5_eq(md5sum_t a, b) {
-	for (int i = 0; i < 4; i++) {
-		if (a[i] != b[i]) {
-			return false;
-		}
-	}
-	return true;
-}
-
-pub void md5_print(uint32_t buf[4]) {
-	for (int i = 0; i < 4; i++) {
-		uint32_t w = buf[i];
-		for (int j = 0; j < 4; j++) {
-			uint8_t b = (w >> (j * 8)) & 0xFF;
-			printf("%02x", b);
-		}
-	}
-}
-
-pub void md5_sprint(md5sum_t s, md5str_t buf) {
+pub void md5_sprint(uint32_t s[4], md5str_t buf) {
 	char *p = buf;
 	for (int i = 0; i < 4; i++) {
 		uint32_t w = s[i];
@@ -259,15 +184,7 @@ uint32_t T[64] = {
 	0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391
 };
 
-/*
- * Initializes the digest
- */
-void md5_init(uint32_t md[4]) {
-	md[0] = 0x67452301;
-	md[1] = 0xEFCDAB89;
-	md[2] = 0x98BADCFE;
-	md[3] = 0x10325476;
-}
+
 
 /*
  * Feeds next block into the digest
