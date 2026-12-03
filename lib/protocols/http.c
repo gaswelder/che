@@ -71,15 +71,6 @@ pub typedef {
 	int content_length;
 } response_t;
 
-const char *errors[] = { "no error", "unknown method" };
-
-pub const char *errstr(int err) {
-	if (err >= 0 && (size_t) err < nelem(errors)) {
-		return errors[err];
-	}
-	return "unknown error";
-}
-
 // Returns a new instance of a request.
 // The caller must call freereq when done.
 pub request_t *newreq(int method, const char *path) {
