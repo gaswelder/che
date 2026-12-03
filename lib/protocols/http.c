@@ -281,6 +281,9 @@ bool parse_status_line(const char *line, response_t *r) {
 		r->status = r->status * 10 + n;
 		line++;
 	}
+	if (r->status < 100 || r->status > 599) {
+		panic("invalid HTTP status code: %d", r->status);
+	}
 
 	// space
 	if (*line != ' ') {
