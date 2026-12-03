@@ -80,13 +80,22 @@ pub const char *errstr(int err) {
 	return "unknown error";
 }
 
+// Returns a new instance of a request.
+// The caller must call freereq when done.
 pub request_t *newreq(int method, const char *path) {
 	request_t *r = calloc!(1, sizeof(request_t));
-	error.t err = {};
-	init_request(r, method, path, &err);
-	if (err.set) {
-		panic("init_request failed: %s", err.msg);
+	const char *methodstring = NULL;
+	switch (method) {
+		case GET: { methodstring = "GET"; }
+		case POST: { methodstring = "POST"; }
+		case HEAD: { methodstring = "HEAD"; }
+		default: {
+			panic("unknown HTTP method: %d", method);
+		}
 	}
+	strcpy(r->method, methodstring);
+	strcpy(r->uri, path);
+	strcpy(r->version, "HTTP/1.0");
 	return r;
 }
 
@@ -103,24 +112,6 @@ pub void reqparam(request_t *r, const char *name, const char *data, size_t datal
 	strcpy(h->name, name);
 	memcpy(h->value, data, datalen);
 	h->valuelen = datalen;
-}
-
-pub void init_request(request_t *r, int method, const char *path, error.t *err) {
-	if (err->set) return;
-	memset(r, 0, sizeof(request_t));
-	const char *methodstring = NULL;
-	switch (method) {
-		case GET: { methodstring = "GET"; }
-		case POST: { methodstring = "POST"; }
-		case HEAD: { methodstring = "HEAD"; }
-		default: {
-			error.set(err, "unknown HTTP method: %d", method);
-			return;
-		}
-	}
-	strcpy(r->method, methodstring);
-	strcpy(r->uri, path);
-	strcpy(r->version, "HTTP/1.0");
 }
 
 pub bool set_header(request_t *r, const char *name, *value) {
