@@ -32,6 +32,16 @@ pub int read(t *reader, uint8_t *buf, size_t n) {
 	return r;
 }
 
+// Reads one byte from r.
+// Returns the byte as int or EOF on error or EOF.
+pub int read1(t *r) {
+	uint8_t b = 0;
+	if (read(r, &b, 1) != 1) {
+		return EOF;
+	}
+	return (int) b;
+}
+
 // Skips n bytes.
 pub int skip(t *reader, size_t n) {
 	uint8_t tmp[4096] = {};

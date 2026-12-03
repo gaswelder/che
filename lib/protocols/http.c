@@ -219,24 +219,112 @@ bool parse_query(request_t *r) {
 }
 
 pub bool parse_response(reader.t *re, response_t *r) {
+	read_response_head(re, r);
 	scanner.t *b = scanner.new(re);
-	if (!read_status_line(b, r)) {
-		scanner.free(b);
-		return false;
-	}
-	while (scanner.more(b)) {
-		if (scanner.skip_literal(b, "\r\n")) {
-			break;
-		}
-		header_t *h = &r->headers[r->nheaders++];
-		if (!read_header(b, h)) {
-			scanner.free(b);
-			return false;
-		}
-	}
 	bool ok = read_body(b, r);
 	scanner.free(b);
 	return ok;
+}
+
+// Reads the status line and headers into res.
+pub void read_response_head(reader.t *r, response_t *res) {
+	char line[4096] = {};
+	if (!read_line(r, line, sizeof(line))) {
+		panic("failed to read status line");
+	}
+	if (!parse_status_line(line, res)) {
+		panic("failed to parse status line");
+	}
+	while (true) {
+		if (!read_line(r, line, sizeof(line))) {
+			panic("failed to read header line");
+		}
+		// Empty line means end of headers.
+		if (line[0] == 0) {
+			break;
+		}
+		if (res->nheaders == nelem(res->headers)) {
+			panic("too many response headers");
+		}
+		if (!parse_header(line, &res->headers[res->nheaders++])) {
+			panic("failed to parse header");
+		}
+	}
+}
+
+bool parse_status_line(const char *line, response_t *r) {
+	// HTTP/1.1
+	for (int i = 0; i < 8; i++) {
+		if (*line == 0) {
+			return false;
+		}
+		r->version[i] = *line++;
+	}
+	r->version[8] = 0;
+	if (strcmp(r->version, "HTTP/1.0") && strcmp(r->version, "HTTP/1.1")) {
+		return false;
+	}
+
+	// space
+	if (*line != ' ') {
+		return false;
+	}
+	line++;
+
+	// 200
+	r->status = 0;
+	for (int i = 0; i < 3; i++) {
+		int n = ascii.num_from_ascii(*line);
+		if (n < 0) {
+			return false;
+		}
+		r->status = r->status * 10 + n;
+		line++;
+	}
+
+	// space
+	if (*line != ' ') {
+		return false;
+	}
+	line++;
+
+	// Ignore the rest of the line.
+	return true;
+}
+
+bool parse_header(const char *line, header_t *h) {
+	// name
+	size_t n = 0;
+	while (*line != 0 && *line != ':') {
+		if (n + 1 == sizeof(h->name)) {
+			panic("HTTP header name buffer too small");
+		}
+		h->name[n++] = *line++;
+	}
+	h->name[n] = 0;
+
+	// colon
+	if (n == 0 || *line != ':') {
+		return false;
+	}
+	line++;
+
+	// space
+	if (*line != ' ') {
+		return false;
+	}
+	line++;
+
+	// value
+	n = 0;
+	while (*line != 0) {
+		if (n + 1 == sizeof(h->value)) {
+			panic("HTTP header value buffer too small");
+		}
+		h->value[n++] = *line++;
+	}
+	h->value[n] = 0;
+	return true;
 }
 
 bool read_body(scanner.t *b, response_t *r) {
@@ -269,68 +357,26 @@ bool read_body(scanner.t *b, response_t *r) {
 	return false;
 }
 
-bool read_status_line(scanner.t *b, response_t *r) {
-	// HTTP/1.1
-	for (int i = 0; i < 8; i++) {
-		r->version[i] = scanner.get(b);
-	}
-	if (strcmp(r->version, "HTTP/1.0") && strcmp(r->version, "HTTP/1.1")) {
-		return false;
-	}
-
-	// space
-	if (scanner.get(b) != ' ') {
-		return false;
-	}
-
-	// 200
-	r->status = 0;
-	for (int i = 0; i < 3; i++) {
-		char c = scanner.get(b);
-		int n = ascii.num_from_ascii(c);
-		if (n < 0) {
+bool read_line(reader.t *r, char *line, size_t len) {
+	size_t n = 0;
+	while (true) {
+		int c = reader.read1(r);
+		if (c == EOF) {
 			return false;
 		}
-		r->status *= 10;
-		r->status += n;
+		if (c == '\r') {
+			line[n] = 0;
+			if (reader.read1(r) != '\n') {
+				panic("expected \n after \r");
+			}
+			return true;
+		}
+		if (n + 1 == len) {
+			// +1 because we want to terminate with zero.
+			panic("HTTP line exceeds buffer size: %zu", len);
+		}
+		line[n++] = c;
 	}
-
-	// space
-	if (scanner.get(b) != ' ') {
-		return false;
-	}
-
-	// status text
-	while (scanner.more(b) && scanner.peek(b) != '\r') {
-		scanner.get(b);
-	}
-
-	// eol
-	if (!scanner.skip_literal(b, "\r\n")) {
-		return false;
-	}
-	return true;
-}
-
-bool read_header(scanner.t *b, header_t *h) {
-	char *tmp = h->name;
-	while (scanner.more(b) && scanner.peek(b) != ':') {
-		*tmp++ = scanner.get(b);
-	}
-	// : space
-	if (!scanner.skip_literal(b, ": ")) {
-		return false;
-	}
-	// value
-	tmp = h->value;
-	while (scanner.more(b) && scanner.peek(b) != '\r') {
-		*tmp++ = scanner.get(b);
-	}
-	// eol
-	if (!scanner.skip_literal(b, "\r\n")) {
-		return false;
-	}
-	return true;
 }
 
 // Reads a request, without the body, from a reader into the request r.
