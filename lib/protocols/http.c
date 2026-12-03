@@ -95,7 +95,7 @@ pub request_t *newreq(int method, const char *path) {
 	}
 	strcpy(r->method, methodstring);
 	strcpy(r->uri, path);
-	strcpy(r->version, "HTTP/1.0");
+	strcpy(r->version, "HTTP/1.1");
 	return r;
 }
 
