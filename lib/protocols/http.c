@@ -183,7 +183,7 @@ pub const char *get_res_header(response_t *r, const char *name) {
 	header_t *h = NULL;
 	for (size_t i = 0; i < r->nheaders; i++) {
 		h = &r->headers[i];
-		if (!strcmp(name, h->name)) {
+		if (ascii.casecmp(name, h->name)) {
 			return h->value;
 		}
 	}
@@ -229,6 +229,8 @@ pub bool parse_response(reader.t *re, response_t *r) {
 // Reads the status line and headers into res.
 pub void read_response_head(reader.t *r, response_t *res) {
 	char line[4096] = {};
+	bool has_length = false;
+	bool has_encoding = false;
 	if (!read_line(r, line, sizeof(line))) {
 		panic("failed to read status line");
 	}
@@ -246,9 +248,21 @@ pub void read_response_head(reader.t *r, response_t *res) {
 		if (res->nheaders == nelem(res->headers)) {
 			panic("too many response headers");
 		}
-		if (!parse_header(line, &res->headers[res->nheaders++])) {
+		header_t *h = &res->headers[res->nheaders++];
+		if (!parse_header(line, h)) {
 			panic("failed to parse header");
 		}
+		if (ascii.casecmp(h->name, "Content-Length")) {
+			if (has_length) { panic("repeated HTTP Content-Length"); }
+			has_length = true;
+		}
+		if (ascii.casecmp(h->name, "Transfer-Encoding")) {
+			if (has_encoding) { panic("repeated HTTP Transfer-Encoding"); }
+			has_encoding = true;
+		}
+	}
+	if (has_length && has_encoding) {
+		panic("HTTP response contains both Content-Length and Transfer-Encoding");
 	}
 }
 
