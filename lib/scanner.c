@@ -217,6 +217,32 @@ pub bool read_uint(t *b, uint64_t *value) {
 	return true;
 }
 
+// Reads an unsigned hexadecimal integer without a prefix or whitespace.
+// Returns false for missing digits or overflow, leaving value unchanged.
+pub bool read_hex(t *b, uint64_t *value) {
+	int digit = hex_digit(peek(b));
+	if (digit < 0) { return false; }
+	uint64_t result = 0;
+	const uint64_t max = 0xffffffffffffffff;
+	while (digit >= 0) {
+		if (result > (max - (uint64_t) digit) / 16) {
+			return false;
+		}
+		get(b);
+		result = result * 16 + (uint64_t) digit;
+		digit = hex_digit(peek(b));
+	}
+	*value = result;
+	return true;
+}
+
+int hex_digit(int c) {
+	if (c >= '0' && c <= '9') { return c - 48; }
+	if (c >= 'a' && c <= 'f') { return c - 97 + 10; }
+	if (c >= 'A' && c <= 'F') { return c - 65 + 10; }
+	return -1;
+}
+
 // Reads a C-style floating-point number into buf.
 // Returns false on parse error.
 pub bool num(t *b, char *buf, size_t n) {
