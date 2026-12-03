@@ -200,6 +200,23 @@ pub bool id(t *b, char *buf, size_t n) {
 	return true;
 }
 
+pub bool read_uint(t *b, uint64_t *value) {
+	if (peek(b) < '0' || peek(b) > '9') {
+		return false;
+	}
+	uint64_t result = 0;
+	const uint64_t max = 0xffffffffffffffff;
+	while (peek(b) >= '0' && peek(b) <= '9') {
+		uint64_t digit = get(b) - 48;
+		if (result > (max - digit) / 10) {
+			return false;
+		}
+		result = result * 10 + digit;
+	}
+	*value = result;
+	return true;
+}
+
 // Reads a C-style floating-point number into buf.
 // Returns false on parse error.
 pub bool num(t *b, char *buf, size_t n) {
