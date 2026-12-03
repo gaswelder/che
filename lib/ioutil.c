@@ -1,6 +1,5 @@
 #import reader
 #import writer
-#import error
 
 // Pipes everything from reader r to writer w.
 // Returns the number of bytes written or a negative error code.
@@ -28,26 +27,26 @@ pub int64_t rwpipe(reader.t *r, writer.t *w) {
 	return total;
 }
 
-// Copies exactly count bytes from r to w.
-pub void copy_exact(reader.t *r, writer.t *w, size_t count, error.t *err) {
-	if (err->set) {
-		return;
+
+typedef {
+	reader.t *in;
+	size_t remaining;
+} limited_t;
+
+pub reader.t *limitreader(reader.t *in, size_t count) {
+	limited_t *limited = calloc!(1, sizeof(limited_t));
+	limited->in = in;
+	limited->remaining = count;
+	return reader.new(limited, limited_read, OS.free);
+}
+
+int limited_read(void *ctx, uint8_t *buf, size_t size) {
+	limited_t *limited = ctx;
+	if (limited->remaining == 0) { return EOF; }
+	int n = reader.read(limited->in, buf, min(size, limited->remaining));
+	if (n <= 0) {
+		panic("read failed");
 	}
-	uint8_t buf[4096];
-	while (true) {
-		if (count == 0) {
-			break;
-		}
-		size_t size = min(count, sizeof(buf));
-		int n = reader.read(r, buf, size);
-		if (n <= 0) {
-			error.set(err, "failed to read remaining %zu bytes", count);
-			return;
-		}
-		if (writer.write(w, buf, n) != n) {
-			error.set(err, "failed to write");
-			return;
-		}
-		count -= n;
-	}
+	limited->remaining -= n;
+	return n;
 }
