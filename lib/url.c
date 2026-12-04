@@ -2,7 +2,7 @@
 #import scanner
 
 pub typedef {
-	char schema[10];
+	char scheme[10];
 	char hostname[254];
 	char port[10];
 	char path[1024];
@@ -11,47 +11,74 @@ pub typedef {
 // Parses URL string s and returns the parsed struct.
 // Sets err for invalid input.
 pub t parse(const char *s, error.t *err) {
-	t r = {};
 	if (err->set) {
+		t r = {};
 		return r;
 	}
-	scanner.t *buf = scanner.from_str(s);
+	scanner.t *b = scanner.from_str(s);
+	t r = parse_inner(b, err);
+	scanner.free(b);
+	return r;
+}
+
+t parse_inner(scanner.t *b, error.t *err) {
+	t r = {};
 
 	// http
-	char *q = r.schema;
-	while (scanner.more(buf) && scanner.peek(buf) != ':') {
-		*q++ = scanner.get(buf);
+	if (!scanner.read_until(b, ':', r.scheme, sizeof(r.scheme))) {
+		error.set(err, "failed to parse scheme");
+		return r;
 	}
-
 	// ://
-	if (scanner.get(buf) != ':' || scanner.get(buf) != '/' || scanner.get(buf) != '/') {
-		scanner.free(buf);
-		error.set(err, "invalid URL: expected scheme://");
+	if (!scanner.skip_literal(b, "://")) {
+		error.set(err, "failed to parse scheme");
 		return r;
 	}
 
-	// domain or ip address
-	q = r.hostname;
-	while (scanner.more(buf) && scanner.peek(buf) != ':' && scanner.peek(buf) != '/') {
-		*q++ = scanner.get(buf);
+	// hostname
+	size_t n = 0;
+	while (scanner.more(b) && !strchr(":/?#", scanner.peek(b))) {
+		if (n == sizeof(r.hostname) - 1) {
+			error.set(err, "component too long");
+			break;
+		}
+		r.hostname[n++] = scanner.get(b);
+	}
+	r.hostname[n] = 0;
+	if (r.hostname[0] == 0) {
+		error.set(err, "missing hostname");
+		return r;
 	}
 
-	q = r.port;
-	if (scanner.peek(buf) == ':') {
-		scanner.get(buf);
-		while (scanner.more(buf) && scanner.peek(buf) != '/') {
-			*q++ = scanner.get(buf);
+	// :port
+	if (scanner.eat(b, ':')) {
+		int i = 0;
+		while (isdigit(scanner.peek(b))) {
+			if (i + 1 == sizeof(r.port)) {
+				error.set(err, "port too long");
+				return r;
+			}
+			r.port[i++] = scanner.get(b);
+		}
+		if (i == 0) {
+			error.set(err, "missing URL port");
+			return r;
 		}
 	}
 
-	q = r.path;
-	*q = '/';
-	if (scanner.peek(buf) == '/') {
-		while (scanner.more(buf)) {
-			*q++ = scanner.get(buf);
+	// path
+	r.path[0] = '/';
+	if (scanner.peek(b) == '/') {
+		int i = 0;
+		while (scanner.more(b) && scanner.peek(b) != '#') {
+			if (i + 1 == sizeof(r.path)) {
+				error.set(err, "path too long");
+				return r;
+			}
+			r.path[i++] = scanner.get(b);
 		}
 	}
 
-	scanner.free(buf);
+	// ignore the "#" and the rest.
 	return r;
 }

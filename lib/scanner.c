@@ -362,3 +362,13 @@ pub bool read_until(t *b, char until, char *buf, size_t len) {
 	buf[pos] = '\0';
 	return true;
 }
+
+// If c follows, consumes it and returns true.
+// Otherwise return false.
+pub bool eat(t *b, char c) {
+	if (peek(b) != c) {
+		return false;
+	}
+	get(b);
+	return true;
+}

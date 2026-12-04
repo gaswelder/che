@@ -43,7 +43,7 @@ int main(int argc, char *argv[]) {
 		fprintf(stderr, "failed to parse URL: %s\n", err.msg);
 		return 1;
 	}
-	if (!strcmp(u.schema, "https")) {
+	if (!strcmp(u.scheme, "https")) {
 		fprintf(stderr, "no https support\n");
 		return 1;
 	}
