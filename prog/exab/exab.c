@@ -147,9 +147,7 @@ void *worker(void *arg) {
 		net.close(conn);
 		http.response_t r = {};
 		reader.t *re = reader.string(resbytes);
-		if (!http.parse_response(re, &r)) {
-			panic("failed to parse http response");
-		}
+		http.read_response_head(re, &r);
 		reader.free(re);
 		res->status = r.status;
 		print_result(res);

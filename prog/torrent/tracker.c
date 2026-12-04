@@ -5,6 +5,7 @@
 #import writer
 #import os/net
 #import error
+#import ioutil
 
 pub typedef {
 	char id[100];
@@ -69,13 +70,21 @@ tracker_response_t *write_announce(writer.t *w, reader.t *re, torrent.info_t *_t
 	// read and process data
 	//
 	http.response_t res = {};
-	if (!http.parse_response(re, &res)) {
-		panic("failed to parse tracker's HTTP response");
+	http.read_response_head(re, &res);
+	reader.t *body = http.response_body(re, &res, err);
+	if (!body) { return NULL; }
+	char data[1000] = {};
+	writer.t *out = writer.static_buffer((uint8_t *) data, sizeof(data));
+	int64_t n = ioutil.rwpipe(body, out);
+	writer.free(out);
+	reader.free(body);
+	if (n < 0) {
+		panic("failed to read tracker's HTTP response body");
 	}
 
 	// Parse and return the response.
 	tracker_response_t *last_response = calloc!(1, sizeof(tracker_response_t));
-	read_tracker_response(res.body, last_response);
+	read_tracker_response(data, (size_t) n, last_response);
 	return last_response;
 }
 
@@ -88,8 +97,8 @@ pub void print(tracker_response_t *resp) {
 	}
 }
 
-void read_tracker_response(char *body, tracker_response_t *resp) {
-	bencode.reader_t *ber = bencode.newreader(body, 10000);
+void read_tracker_response(const char *body, size_t size, tracker_response_t *resp) {
+	bencode.reader_t *ber = bencode.newreader(body, size);
 	char key[1000] = {};
 	bencode.enter(ber);
 	while (bencode.more(ber)) {

@@ -1,6 +1,9 @@
 #import protocols/http
+#import error
+#import ioutil
 #import reader
 #import test
+#import writer
 
 int main() {
 	request();
@@ -40,10 +43,20 @@ void response() {
 		"d8:completei0e10:incompletei1e8:intervali600e5:peersld2:ip9:127.0.0.17:peer id20:123456789012345678904:porti6881eeee";
 	http.response_t r = {};
 	reader.t *re = reader.string(data);
-	test.truth("parse_response", http.parse_response(re, &r));
+	http.read_response_head(re, &r);
 	test.streq(http.get_res_header(&r, "Keep-Alive"), "timeout=5");
 	test.streq(http.get_res_header(&r, "Content-Length"), "116");
 	test.streq(http.get_res_header(&r, "content-length"), "116");
-	test.truth("content length", r.content_length == 116);
-	test.streq(r.body, "d8:completei0e10:incompletei1e8:intervali600e5:peersld2:ip9:127.0.0.17:peer id20:123456789012345678904:porti6881eeee");
+	error.t err = {};
+	reader.t *body = http.response_body(re, &r, &err);
+	if (!body) {
+		panic("null body");
+	}
+	uint8_t data[117] = {};
+	writer.t *out = writer.static_buffer(data, sizeof(data) - 1);
+	test.truth("body length", ioutil.rwpipe(body, out) == 116);
+	test.streq((char *) data, "d8:completei0e10:incompletei1e8:intervali600e5:peersld2:ip9:127.0.0.17:peer id20:123456789012345678904:porti6881eeee");
+	writer.free(out);
+	reader.free(body);
+	reader.free(re);
 }

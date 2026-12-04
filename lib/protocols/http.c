@@ -1,4 +1,6 @@
 #import enc/urlencode
+#import enc/httpchunked
+#import ioutil
 #import error
 #import lists/mime
 #import os/fs
@@ -66,9 +68,6 @@ pub typedef {
 	header_t headers[100]; // Content-Type: text/html
 	size_t nheaders;
 
-	// ...
-	char body[1000];
-	int content_length;
 } response_t;
 
 // Returns a new instance of a request.
@@ -218,14 +217,6 @@ bool parse_query(request_t *r) {
 	return true;
 }
 
-pub bool parse_response(reader.t *re, response_t *r) {
-	read_response_head(re, r);
-	scanner.t *b = scanner.new(re);
-	bool ok = read_body(b, r);
-	scanner.free(b);
-	return ok;
-}
-
 // Reads the status line and headers into res.
 pub void read_response_head(reader.t *r, response_t *res) {
 	char line[4096] = {};
@@ -344,34 +335,47 @@ bool parse_header(const char *line, header_t *h) {
 	return true;
 }
 
-bool read_body(scanner.t *b, response_t *r) {
-	const char *tmp = get_res_header(r, "Content-Length");
-	if (tmp) {
-		r->content_length = atoi(tmp);
-		for (int i = 0; i < r->content_length; i++) {
-			char c = scanner.get(b);
-			if (c == EOF) {
-				return false;
-			}
-			r->body[i] = c;
-		}
-		return true;
+// Returns a reader for the response body.
+pub reader.t *response_body(reader.t *r, response_t *head, error.t *err) {
+	if (err->set) { return NULL; }
+	if (head->status < 200) {
+		error.set(err, "expected status >= 200");
+		return NULL;
+	}
+	if (head->status == 204 || head->status == 304) {
+		return ioutil.limitreader(r, 0);
 	}
 
-	// Connection: close implies that the rest of the data is body.
-	tmp = get_res_header(r, "Connection");
-	if (!strcmp(tmp, "close")) {
-		size_t i = 0;
-		while (scanner.more(b)) {
-			if (i + 1 == sizeof(r->body)) {
-				panic("body buffer too small");
-			}
-			r->body[i++] = scanner.get(b);
+	// read_response_head rejects conflicting framing headers.
+	const char *encoding = get_res_header(head, "Transfer-Encoding");
+	if (encoding) {
+		if (!ascii.casecmp(encoding, "chunked")) {
+			error.set(err, "unsupported Transfer-Encoding: %s", encoding);
+			return NULL;
 		}
-		return true;
+		return httpchunked.newreader(r);
 	}
-	panic("unknown response body format");
-	return false;
+
+	// If content-length is given, then it's easy.
+	const char *lenstr = get_res_header(head, "Content-Length");
+	if (lenstr) {
+		scanner.t *s = scanner.from_str(lenstr);
+		uint64_t length = 0;
+		bool valid = scanner.read_uint(s, &length) && !scanner.more(s);
+		scanner.free(s);
+		if (!valid) {
+			error.set(err, "invalid Content-Length: %s", lenstr);
+			return NULL;
+		}
+		return ioutil.limitreader(r, length);
+	}
+
+	// If no body info present, assume "read until EOF".
+	return reader.new(r, response_body_read, NULL);
+}
+
+int response_body_read(void *ctx, uint8_t *data, size_t size) {
+	return reader.read(ctx, data, size);
 }
 
 bool read_line(reader.t *r, char *line, size_t len) {
