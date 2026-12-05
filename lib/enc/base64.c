@@ -19,7 +19,7 @@ pub encoder_t *newencoder(writer.t *w) {
 }
 
 // Encodes data.
-pub void encode(encoder_t *bw, uint8_t *data, size_t len) {
+pub void encode(encoder_t *bw, const uint8_t *data, size_t len) {
 	for (size_t i = 0; i < len; i++) {
 		xput(bw, data[i]);
 	}

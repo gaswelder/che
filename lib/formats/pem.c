@@ -1,102 +1,154 @@
 #import error
+#import ascii
+#import reader
+#import linereader
+#import enc/base64
+#import wrap
+#import writer
 
 pub typedef {
-	const char *pos;
+	linereader.t *lr;
+	bool ended;
 	char *label;
-	char *data;
+	uint8_t *data;
+	size_t size;
 	size_t label_capacity;
 	size_t data_capacity;
 } reader_t;
 
-// Returns a pem reader for the given pem contents.
-// The contents are borrowed.
-pub reader_t *new(const char *pem) {
+// Returns a new PEM reader.
+pub reader_t *newreader(reader.t *in) {
 	reader_t *r = calloc!(1, sizeof(reader_t));
-	r->pos = pem;
+	r->lr = linereader.new(in);
 	return r;
 }
 
-// Loads the next entry.
-// Returns false at EOF or on error.
-// EOF leaves err unchanged.
+// Decodes the next PEM entry, leaving err unchanged at EOF.
 pub bool next(reader_t *r, error.t *err) {
-	if (err->set) {
-		return false;
+	if (err->set) { return false; }
+	if (r->label) { r->label[0] = 0; }
+	r->size = 0;
+	if (r->ended) { return false; }
+	r->ended = true;
+	char *line = NULL;
+
+	//
+	// Find the begin marker
+	//
+	while (true) {
+		if (!linereader.read(r->lr)) { return false; }
+		line = linereader.line(r->lr);
+		if (ascii.starts_with(line, "-----BEGIN ")) { break; }
 	}
-	if (r->label) {
-		r->label[0] = 0;
-	}
-	if (r->data) {
-		r->data[0] = 0;
-	}
-	if (!r->pos) {
-		return false;
-	}
-	const char *begin = strstr(r->pos, "-----BEGIN ");
-	r->pos = NULL;
-	if (!begin) {
-		return false;
-	}
-	begin += strlen("-----BEGIN ");
-	const char *label_end = strstr(begin, "-----");
-	if (!label_end || label_end == begin) {
+	ascii.rtrim(line, "\r\n");
+
+	//
+	// extract label name
+	//
+	const char *begin = line + 11;
+	const char *end = strstr(begin, "-----");
+	if (!end || end == begin || end[5] != 0) {
 		error.set(err, "invalid PEM begin label");
 		return false;
 	}
-	size_t label_len = label_end - begin;
-	for (size_t i = 0; i < label_len; i++) {
-		if (begin[i] == '\r' || begin[i] == '\n') {
-			error.set(err, "newline in PEM label");
-			return false;
-		}
-	}
-	const char *body = label_end + 5;
-	const char *end = strstr(body, "-----END ");
-	if (!end) {
-		error.set(err, "missing PEM end boundary");
-		return false;
-	}
-	const char *end_label = end + strlen("-----END ");
-	if (strncmp(end_label, begin, label_len) != 0 || strncmp(end_label + label_len, "-----", 5) != 0) {
-		error.set(err, "mismatched PEM end boundary");
-		return false;
-	}
-	const char *nested = strstr(body, "-----BEGIN ");
-	if (nested && nested < end) {
-		error.set(err, "nested PEM begin boundary");
-		return false;
-	}
-	if (r->label_capacity < label_len + 1) {
-		r->label = realloc(r->label, label_len + 1);
-		if (!r->label) {
-			panic("could not allocate PEM label");
-		}
-		r->label_capacity = label_len + 1;
-	}
-	size_t data_size = end - body + 1;
-	if (r->data_capacity < data_size) {
-		r->data = realloc(r->data, data_size);
-		if (!r->data) {
-			panic("could not allocate PEM contents");
-		}
-		r->data_capacity = data_size;
-	}
+	size_t label_len = end - begin;
+	r->label = reserve(r->label, &r->label_capacity, label_len + 1);
 	memcpy(r->label, begin, label_len);
 	r->label[label_len] = 0;
+
+	//
+	// Collect payload lines.
+	//
+	size_t capacity = 4096;
+	char *payload = calloc!(capacity, 1);
 	size_t len = 0;
-	const char *p = body;
-	for (; p < end; p++) {
-		if (*p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') {
-			r->data[len++] = *p;
+	while (true) {
+		if (!linereader.read(r->lr)) {
+			error.set(err, "missing PEM end boundary");
+			free(payload);
+			return false;
 		}
+		line = linereader.line(r->lr);
+		ascii.trim(line);
+		if (ascii.starts_with(line, "-----END ")) { break; }
+		size_t n = strlen(line);
+		payload = reserve(payload, &capacity, len + n + 1);
+		memcpy(payload + len, line, n + 1);
+		len += n;
 	}
-	r->data[len] = 0;
-	r->pos = end_label + label_len + 5;
+
+	//
+	// Assert we're at the correct end marker.
+	//
+	if (!ascii.starts_with(line + 9, r->label)
+		|| strcmp(line + 9 + label_len, "-----") != 0) {
+		error.set(err, "mismatched PEM end boundary");
+		free(payload);
+		return false;
+	}
+
+	//
+	// Decode the payload.
+	//
+	reader.t *in = reader.string(payload);
+	base64.decoder_t *decoder = base64.newdecoder(in);
+	size_t size = (len + 3) / 4 * 3 + 1;
+	r->data = reserve(r->data, &r->data_capacity, size);
+	r->size = base64.decode(decoder, r->data, size);
+	base64.freedecoder(decoder);
+	reader.free(in);
+	free(payload);
+	r->ended = false;
 	return true;
 }
 
-pub void close(reader_t *r) {
+void *reserve(void *buf, size_t *capacity, size_t size) {
+	if (size > *capacity) {
+		*capacity = max(*capacity * 2, size);
+		buf = realloc(buf, *capacity);
+		if (!buf) { panic("could not allocate PEM contents"); }
+	}
+	return buf;
+}
+
+// Frees the PEM reader, leaving its input open.
+pub void closereader(reader_t *r) {
+	linereader.free(r->lr);
 	free(r->label);
 	free(r->data);
 	free(r);
+}
+
+// Writes data to out as a PEM block.
+pub void write(writer.t *out, const char *label, const uint8_t *data, size_t size, error.t *err) {
+	if (err->set) {
+		return;
+	}
+	if (!label[0] || strchr(label, '\r') || strchr(label, '\n') || strstr(label, "-----")) {
+		error.set(err, "invalid label");
+		return;
+	}
+	writestr(out, "-----BEGIN ", err);
+	writestr(out, label, err);
+	writestr(out, "-----\n", err);
+	if (err->set) { return; }
+	writer.t *w = wrap.new(out, 64);
+	base64.encoder_t *encoder = base64.newencoder(w);
+	base64.encode(encoder, data, size);
+	base64.closeencoder(encoder);
+	wrap.close(w);
+	writestr(out, "-----END ", err);
+	writestr(out, label, err);
+	writestr(out, "-----\n", err);
+}
+
+void writestr(writer.t *out, const char *data, error.t *err) {
+	if (err->set) {
+		return;
+	}
+	size_t size = strlen(data);
+	int n = writer.write(out, (uint8_t *) data, size);
+	if (n < 0 || (size_t) n != size) {
+		error.set(err, "could not write PEM");
+	}
 }
