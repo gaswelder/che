@@ -1,14 +1,17 @@
+#import reader
+
+// Reads ascii lines from a reader.
 pub typedef {
-	FILE *f;
+	reader.t *in;
 	char *buf;
 	size_t bufsize;
 	bool ended;
 } t;
 
-// Allocates and returns a new instance reading from f.
-pub t *new(FILE *f) {
+// Returns a new line reader.
+pub t *new(reader.t *in) {
 	t *r = calloc!(1, sizeof(t));
-	r->f = f;
+	r->in = in;
 	r->bufsize = 4096;
 	r->buf = calloc!(r->bufsize, 1);
 	return r;
@@ -17,12 +20,13 @@ pub t *new(FILE *f) {
 // Reads the next line into b.
 // Returns false if there is nothing more to read.
 pub bool read(t *b) {
+	size_t len = 0;
+	b->buf[0] = '\0';
 	if (b->ended) {
 		return false;
 	}
-	size_t len = 0;
 	while (true) {
-		char c = fgetc(b->f);
+		int c = reader.read1(b->in);
 		if (c == EOF) {
 			b->ended = true;
 			break;

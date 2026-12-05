@@ -1,9 +1,11 @@
 // Strips log embelishments from docker-compose output.
 #import linereader
+#import reader
 
 int main() {
 	setvbuf(stdout, NULL, OS._IOLBF, 0);
-	linereader.t *lr = linereader.new(stdin);
+	reader.t *in = reader.stdin();
+	linereader.t *lr = linereader.new(in);
 	while (linereader.read(lr)) {
 		char *p = linereader.line(lr);
 
@@ -36,6 +38,7 @@ int main() {
 		}
 	}
 	linereader.free(lr);
+	reader.free(in);
 	return 0;
 }
 

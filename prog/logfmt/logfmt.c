@@ -1,6 +1,7 @@
 #import error
 #import formats/json
 #import linereader
+#import reader
 #import opt
 #import ascii
 #import time
@@ -20,7 +21,8 @@ int main(int argc, char **argv) {
 
 	nexclude = ascii.split(",", exclude_string, excludefields, sizeof(excludefields));
 
-	linereader.t *lr = linereader.new(stdin);
+	reader.t *in = reader.stdin();
+	linereader.t *lr = linereader.new(in);
 	error.t err = {};
 	while (linereader.read(lr)) {
 		char *line = linereader.line(lr);
@@ -35,6 +37,7 @@ int main(int argc, char **argv) {
 		json.json_free(entry);
 	}
 	linereader.free(lr);
+	reader.free(in);
 	return 0;
 }
 
