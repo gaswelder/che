@@ -38,6 +38,13 @@ pub typedef {
 	char data[16];
 } ip_addr_t;
 
+// IP address or CIDR range.
+pub typedef {
+	uint8_t bytes[16];
+	size_t size; // Address size: 4 bytes for IPv4, 16 for IPv6.
+	size_t net_size; // Range contains 2^net_size addresses; 0 means one address.
+} ip_address_t;
+
 /**
  * Parses a string address into the given address a.
  * Returns false on failure.
