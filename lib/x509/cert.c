@@ -193,6 +193,10 @@ pub typedef {
 	bit_string_t subject_unique_id; // Deprecated, subject identifier.
 	public_key_t public_key; // Subject's public key.
 	signature_params_t signature_algorithm; // Algorithm used to sign the certificate.
+	uint8_t *signed_bytes; // Complete DER TBSCertificate.
+	size_t signed_size;
+	uint8_t *signature; // Signature over signed_bytes.
+	size_t signature_size;
 	//
 	// extensions
 	//
@@ -209,6 +213,8 @@ pub typedef {
 pub void free(cert_t *c) {
 	if (!c) { return; }
 	OS.free(c->serial);
+	OS.free(c->signed_bytes);
+	OS.free(c->signature);
 	OS.free(c->issuer_unique_id.bytes);
 	OS.free(c->subject_unique_id.bytes);
 	free_public_key(&c->public_key);
