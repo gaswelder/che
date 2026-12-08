@@ -172,6 +172,15 @@ pub bool ends_with(const char *string, *suffix) {
 	return y == suffix;
 }
 
+// Returns true if s consists entirely of ASCII digits.
+pub bool allnum(const char *s) {
+	const char *c = s;
+	for (; *c != '\0'; c++) {
+		if (!isdigit((uint8_t) *c)) { return false; }
+	}
+	return true;
+}
+
 // Returns true if ASCII string s is all uppercase.
 pub bool allupper(char *s) {
 	for (char *c = s; *c != '\0'; c++) {
@@ -196,7 +205,7 @@ pub char ascii_digit(int n) {
 // digit character c: 0 for '0', 1 for '1' and so on.
 // Returns -1 if c is not a digit character.
 pub int num_from_ascii(int c) {
-	if (!isdigit(c)) {
+	if (c < 0 || c > 255 || !isdigit(c)) {
 		return -1;
 	}
 	return c - (int) '0';
