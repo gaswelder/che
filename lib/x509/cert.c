@@ -94,10 +94,10 @@ pub typedef {
 } bit_string_t;
 
 pub typedef {
-	uint8_t *modulus; // Unsigned big-endian modulus (n).
-	size_t modulus_size; // Size in bytes.
-	uint8_t *exponent; // Unsigned big-endian public exponent (e).
-	size_t exponent_size; // Size in bytes.
+	uint8_t *mod; // Unsigned big-endian modulus (n).
+	size_t modlen; // Size in bytes.
+	uint8_t *exp; // Unsigned big-endian public exponent (e).
+	size_t explen; // Size in bytes.
 } rsa_public_key_t;
 
 pub typedef {
@@ -183,6 +183,7 @@ pub typedef {
 
 // Represents an X.509 certificate.
 pub typedef {
+	uint8_t sha256[32]; // SHA-256 fingerprint of the complete original DER certificate.
 	int version; // X.509 version number, from 1 to 3.
 	char *serial; // Serial number as a decimal string.
 	time.iso_t not_before; // Inclusive validity start in UTC.
@@ -272,12 +273,12 @@ void free_public_key(public_key_t *key) {
 			OS.free(key->value.ec.point);
 		}
 		case "RSA": {
-			OS.free(key->value.rsa.modulus);
-			OS.free(key->value.rsa.exponent);
+			OS.free(key->value.rsa.mod);
+			OS.free(key->value.rsa.exp);
 		}
 		case "RSA-PSS": {
-			OS.free(key->value.pss.key.modulus);
-			OS.free(key->value.pss.key.exponent);
+			OS.free(key->value.pss.key.mod);
+			OS.free(key->value.pss.key.exp);
 		}
 	}
 }
@@ -309,8 +310,8 @@ pub void print(writer.t *w, const cert_t *cert) {
 	} else {
 		const rsa_public_key_t *numbers = &cert->public_key.value.rsa;
 		if (strcmp(cert->public_key.oid, oid.code("RSA-PSS")) == 0) { numbers = &cert->public_key.value.pss.key; }
-		fmt.write(w, "\n  RSA modulus: %zu bytes\n  RSA exponent: ", numbers->modulus_size);
-		hex.write(w, (char *) numbers->exponent, numbers->exponent_size);
+		fmt.write(w, "\n  RSA modulus: %zu bytes\n  RSA exponent: ", numbers->modlen);
+		hex.write(w, (char *) numbers->exp, numbers->explen);
 	}
 
 	fmt.write(w, "\n  signature algorithm: ");
