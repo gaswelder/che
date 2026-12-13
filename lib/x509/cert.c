@@ -80,12 +80,12 @@ pub typedef {
 		net.ip_address_t ip; // IP address or constraint.
 		char oid[256]; // Object identifier in dotted decimal.
 	} value;
-} general_name_t;
+} name_t;
 
 pub typedef {
-	general_name_t *items; // Array of names.
+	name_t *items; // Array of names.
 	size_t count; // Number of names.
-} general_names_t;
+} names_t;
 
 pub typedef {
 	uint8_t *bytes; // Bit-string payload.
@@ -163,22 +163,13 @@ pub typedef {
 	size_t npurposes; // Number of purpose OIDs.
 } extended_key_usage_t;
 
-// Subject Alternative Name extension.
-// Identities bound to the public key, such as DNS names
-// and IP addresses to identify a TLS server.
-pub typedef {
-	bool present;
-	bool critical;
-	general_names_t names; // Subject alternative identities.
-} subject_alt_names_t;
-
 // Name Constraints extension.
 // Specifies for whom the CA may issue certificates.
 pub typedef {
 	bool present;
 	bool critical;
-	general_names_t permitted; // Allow signing for these.
-	general_names_t excluded; // Except for these.
+	names_t permitted; // Allow signing for these.
+	names_t excluded; // Except for these.
 } name_constraints_t;
 
 // Represents an X.509 certificate.
@@ -204,7 +195,7 @@ pub typedef {
 	basic_constraints_t basic_constraints;
 	key_usage_t key_usage;
 	extended_key_usage_t extended_key_usage;
-	subject_alt_names_t subject_alt_names;
+	names_t SAN; // Subject's names - DNS, IP, email, etc.
 	name_constraints_t name_constraints;
 	extension_t unknown_extensions[64];
 	size_t nunknown_extensions;	
@@ -226,7 +217,7 @@ pub void free(cert_t *c) {
 	OS.free(c->extended_key_usage.purposes);
 	free_entity(&c->issuer);
 	free_entity(&c->subject);
-	free_general_names(&c->subject_alt_names.names);
+	free_general_names(&c->SAN);
 	free_general_names(&c->name_constraints.permitted);
 	free_general_names(&c->name_constraints.excluded);
 	OS.free(c);
@@ -244,9 +235,9 @@ void free_entity(entity_t *name) {
 	OS.free(name->attrgroups);
 }
 
-void free_general_names(general_names_t *names) {
+void free_general_names(names_t *names) {
 	for (size_t i = 0; i < names->count; i++) {
-		general_name_t *name = &names->items[i];
+		name_t *name = &names->items[i];
 		switch (name->kind) {
 			case NAME_EMAIL: { OS.free(name->value.email); }
 			case NAME_DNS: { OS.free(name->value.dns); }
@@ -347,10 +338,9 @@ pub void print(writer.t *w, const cert_t *cert) {
 		}
 		fmt.write(w, "\n");
 	}
-	if (cert->subject_alt_names.present) {
-		print_extension_heading(w, "subjectAltName", cert->subject_alt_names.critical);
-		fmt.write(w, "\n");
-		print_general_names(w, &cert->subject_alt_names.names);
+	if (cert->SAN.count > 0) {
+		fmt.write(w, "    subjectAltName\n");
+		print_general_names(w, &cert->SAN);
 	}
 	if (cert->name_constraints.present) {
 		print_extension_heading(w, "nameConstraints", cert->name_constraints.critical);
@@ -379,9 +369,9 @@ void print_extension_heading(writer.t *w, const char *label, bool critical) {
 }
 
 // Prints alternative identities or name-constraint subtrees.
-void print_general_names(writer.t *w, const general_names_t *names) {
+void print_general_names(writer.t *w, const names_t *names) {
 	for (size_t i = 0; i < names->count; i++) {
-		const general_name_t *name = &names->items[i];
+		const name_t *name = &names->items[i];
 		fmt.write(w, "        %s: ", name_form_label(name->kind));
 		switch (name->kind) {
 			case NAME_EMAIL: { fmt.write(w, "%s", name->value.email); }
