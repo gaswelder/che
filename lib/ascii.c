@@ -172,6 +172,12 @@ pub bool ends_with(const char *string, *suffix) {
 	return y == suffix;
 }
 
+// Returns whether c is an ASCII letter or digit.
+// C's isalnum is locale-specific, duh.
+pub bool isalnum(char c) {
+	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9';
+}
+
 // Returns true if s consists entirely of ASCII digits.
 pub bool allnum(const char *s) {
 	const char *c = s;
